@@ -1,0 +1,41 @@
+name: ZAP DAST
+on: [push, workflow_dispatch]
+
+jobs:
+  zap_scan:
+    runs-on: ubuntu-latest
+    services:
+      juiceshop:
+        image: bkimminich/juice-shop
+        ports:
+          - 3000:3000
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Wait for Juice Shop
+        run: |
+          for i in $(seq 1 30); do
+            curl -s http://localhost:3000 > /dev/null && break
+            sleep 5
+          done
+
+      - name: ZAP full scan (active, default settings)
+        uses: zaproxy/action-full-scan@v0.12.0
+        with:
+          target: 'http://localhost:3000'
+          allow_issue_writing: false
+          fail_action: false
+
+      - name: Check the JSON is valid
+        run: python3 -m json.tool report_json.json > /dev/null && ls -la report_json.json
+
+      - name: Send report to challenge listener
+        run: |
+          curl -X POST -H "Content-Type: application/json" \
+            -d @report_json.json http://35.219.164.219:8880/callback
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: zap-report
+          path: report_json.json
